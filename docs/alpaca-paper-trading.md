@@ -25,12 +25,20 @@ result = executor.execute("NVDA", rating, final_trade_decision)
 Defaults are deliberately conservative and deterministic:
 
 - 10% of account equity maximum per position
-- 10 simultaneous positions maximum
-- stop opening or changing positions after a 2% account-equity loss that day
+- 10 simultaneous positions maximum (open buy orders count)
+- daily stop: after a 2% account-equity loss on the day, no new **risk-increasing** orders
 - $10 minimum order notional
 - `Hold`, `REVIEW`, and unknown ratings never create an order
 
-The adapter refreshes account equity, buying power, and open positions from Alpaca before each plan. LLM text never overrides the limits.
+The adapter refreshes account equity, cash, open orders, and open positions from Alpaca before each plan. LLM text never overrides the limits.
+
+## Risk semantics (read before changing anything)
+
+- **The daily stop blocks buys only.** Exits always pass: a bad day must never lock the portfolio into its positions or block risk reduction. (Changed in December 2026 from blocking every order, which could have prevented selling into a falling day.)
+- **Sizing uses free cash, not buying power.** Alpaca paper grants margin; we never touch it. New buys are capped by `cash - notional reserved by open buy orders`.
+- **Open orders count.** A pending buy already reserves its notional against both the per-symbol cap and free cash, so re-planning while an order is open cannot double-commit funds.
+- **Sells use real quantity.** A sell intent closes the position's `qty_available` (shares not already reserved by a pending sell). Selling more than held is impossible, so the adapter can never open a short.
+- **Idempotent execution.** `client_order_id` is deterministic: `ta-<session>-<symbol>-<side>-v<version>` with one session per New York trading day. Before submitting, the executor asks Alpaca for that ID and returns the existing order instead of duplicating it. Retrying a crashed run is safe within the same session; a new day produces a new ID.
 
 ## Scheduler
 
